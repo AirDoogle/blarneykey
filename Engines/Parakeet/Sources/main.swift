@@ -158,11 +158,13 @@ final class Server: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "blarneykey-parakeet.http")
     private var ready = false
+    private let allowedHosts: Set<String>
 
     init(host: String, port: UInt16) throws {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
         listener = try NWListener(using: parameters)
+        allowedHosts = ["127.0.0.1:\(port)", "localhost:\(port)"]
     }
 
     func start() {
@@ -183,6 +185,7 @@ final class Server: @unchecked Sendable {
     func markReady() { queue.async { self.ready = true } }
 
     private static let headerEnd = Data("\r\n\r\n".utf8)
+    private static let maxHeader = 64 * 1024
     private static let maxBody = 200 * 1024 * 1024
 
     private func receive(_ connection: NWConnection, buffer: Data, continued: Bool) {
@@ -190,19 +193,25 @@ final class Server: @unchecked Sendable {
             guard let self else { return }
             var buffer = buffer
             if let data { buffer.append(data) }
-            if let range = buffer.range(of: Self.headerEnd) {
-                let head = String(decoding: buffer[..<range.lowerBound], as: UTF8.self)
-                let length = Self.header("content-length", in: head).flatMap(Int.init) ?? 0
-                if length > Self.maxBody { return self.reply(connection, 413, ["error": "too large"]) }
-                let body = buffer[range.upperBound...]
-                if body.count >= length {
-                    return self.handle(connection, head: head, body: Data(body.prefix(length)))
-                }
-                // curl and others wait for this before sending a body over 1 MB.
-                if !continued, Self.header("expect", in: head)?.lowercased() == "100-continue" {
-                    connection.send(content: Data("HTTP/1.1 100 Continue\r\n\r\n".utf8), completion: .idempotent)
-                    return self.receive(connection, buffer: buffer, continued: true)
-                }
+            guard let range = buffer.range(of: Self.headerEnd) else {
+                if buffer.count > Self.maxHeader { return self.reply(connection, 431, ["error": "headers too large"]) }
+                if isComplete || error != nil { connection.cancel(); return }
+                return self.receive(connection, buffer: buffer, continued: continued)
+            }
+            let head = String(decoding: buffer[..<range.lowerBound], as: UTF8.self)
+            // A missing length means no body; a negative or unreadable one is refused.
+            let declared = Self.header("content-length", in: head) ?? "0"
+            guard let length = Int(declared), length >= 0, length <= Self.maxBody else {
+                return self.reply(connection, 413, ["error": "bad or too large content-length"])
+            }
+            let body = buffer[range.upperBound...]
+            if body.count >= length {
+                return self.handle(connection, head: head, body: Data(body.prefix(length)))
+            }
+            // curl and others wait for this before sending a body over 1 MB.
+            if !continued, Self.header("expect", in: head)?.lowercased() == "100-continue" {
+                connection.send(content: Data("HTTP/1.1 100 Continue\r\n\r\n".utf8), completion: .idempotent)
+                return self.receive(connection, buffer: buffer, continued: true)
             }
             if isComplete || error != nil { connection.cancel(); return }
             self.receive(connection, buffer: buffer, continued: continued)
@@ -224,6 +233,13 @@ final class Server: @unchecked Sendable {
         let parts = requestLine.split(separator: " ")
         let method = parts.first.map(String.init) ?? ""
         let path = parts.count > 1 ? String(parts[1]) : ""
+
+        // A web page can reach a local port too: browsers add Origin to its requests, and a
+        // DNS-rebinding page arrives under a foreign Host. BlarneyKey sends neither.
+        if Self.header("origin", in: head) != nil
+            || !allowedHosts.contains(Self.header("host", in: head)?.lowercased() ?? "") {
+            return reply(connection, 403, ["error": "only BlarneyKey on this Mac may connect"])
+        }
 
         switch (method, path) {
         case ("GET", "/health"):
@@ -282,7 +298,8 @@ final class Server: @unchecked Sendable {
 
     private func reply(_ connection: NWConnection, _ status: Int, _ json: [String: String]) {
         let body = (try? JSONSerialization.data(withJSONObject: json)) ?? Data("{}".utf8)
-        let reason = [200: "OK", 400: "Bad Request", 404: "Not Found", 413: "Payload Too Large",
+        let reason = [200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 413: "Payload Too Large",
+                      431: "Request Header Fields Too Large",
                       500: "Internal Server Error", 503: "Service Unavailable"][status] ?? "Error"
         var response = Data("HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
         response.append(body)
