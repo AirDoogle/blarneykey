@@ -1,7 +1,8 @@
 import Foundation
 
-/// Keeps the speech model loaded in a local `whisperkit-cli serve` process, so a dictation
-/// does not pay to start the engine and load the model every time.
+/// Keeps the speech model loaded in a local `whisperkit-cli serve` process (or
+/// `blarneykey-parakeet serve`, which answers the same routes), so a dictation does not pay
+/// to start the engine and load the model every time.
 ///
 /// Measured on an M4 with a 6-second clip: 1.6s cold through the CLI, 0.6s through this,
 /// for about 130 MB of memory. It listens on 127.0.0.1 only, so audio never leaves the Mac.
@@ -19,12 +20,15 @@ final class SpeechServer {
         var cliPath: String
         var modelPath: String
         var modelPrefix: String
+        /// Set when the chosen model is the Parakeet engine.
+        var parakeetPath: String?
 
         init(_ settings: Settings) {
             enabled = settings.keepEngineLoaded
             cliPath = settings.cliPath
             modelPath = settings.modelPath
             modelPrefix = settings.modelPrefix
+            parakeetPath = settings.usesParakeet ? settings.parakeetPath : nil
         }
     }
 
@@ -86,20 +90,19 @@ final class SpeechServer {
     }
 
     private func launch(_ config: Config) {
-        guard FileManager.default.isExecutableFile(atPath: config.cliPath),
+        let executable = config.parakeetPath ?? config.cliPath
+        guard FileManager.default.isExecutableFile(atPath: executable),
               FileManager.default.fileExists(atPath: config.modelPath) else { return }
         reapStray()
 
         let port = Int.random(in: 50_100...59_900)
         let child = Process()
-        child.executableURL = URL(fileURLWithPath: config.cliPath)
-        child.arguments = [
-            "serve",
-            "--model-path", config.modelPath,
-            "--model-prefix", config.modelPrefix,
-            "--host", "127.0.0.1",
-            "--port", String(port)
-        ]
+        child.executableURL = URL(fileURLWithPath: executable)
+        var arguments = ["serve"]
+        if config.parakeetPath == nil {   // Parakeet finds its own models
+            arguments += ["--model-path", config.modelPath, "--model-prefix", config.modelPrefix]
+        }
+        child.arguments = arguments + ["--host", "127.0.0.1", "--port", String(port)]
         child.standardOutput = FileHandle.nullDevice
         child.standardError = FileHandle.nullDevice
         generation += 1
@@ -155,14 +158,18 @@ final class SpeechServer {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         ps.waitUntilExit()
         let command = String(data: data, encoding: .utf8) ?? ""
-        if command.contains(" serve --model-path "), command.contains("--host 127.0.0.1") {
+        let isEngine = command.contains(" serve --model-path ")
+            || command.contains("\(Settings.parakeetHelper) serve ")
+        if isEngine, command.contains("--host 127.0.0.1") {
             kill(pid, SIGTERM)
         }
     }
 
     /// The transcript, or nil when the caller should use the CLI instead. Blocks, so call
     /// it off the main thread.
-    func transcribe(_ audio: URL, language: String?, prompt: String?) -> String? {
+    /// `vocabulary` goes to Parakeet, which has no prompt; WhisperKit gets `prompt`.
+    func transcribe(_ audio: URL, language: String?, prompt: String?,
+                    vocabulary: [String] = []) -> String? {
         guard let port,
               let url = URL(string: "http://127.0.0.1:\(port)/v1/audio/transcriptions"),
               let wav = try? Data(contentsOf: audio) else { return nil }
@@ -171,6 +178,7 @@ final class SpeechServer {
         var fields = ["model": "whisper", "response_format": "json"]
         if let language, !language.isEmpty { fields["language"] = language }
         if let prompt { fields["prompt"] = prompt }
+        if !vocabulary.isEmpty { fields["vocabulary"] = vocabulary.joined(separator: "\n") }
 
         var body = Data()
         for (name, value) in fields {

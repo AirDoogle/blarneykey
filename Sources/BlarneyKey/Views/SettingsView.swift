@@ -265,7 +265,7 @@ struct SettingsView: View {
             }
             RowDivider()
             toggle("Keep the speech engine ready",
-                   detail: "Holds the model in about 130 MB of memory, for about a second less waiting on each dictation. It listens only on this Mac.",
+                   detail: "Holds the model in about 100\u{2013}250 MB of memory, for about a second less waiting on each dictation. It listens only on this Mac.",
                    path: \.keepEngineLoaded)
             RowDivider()
             toggle("Recognise project files",
@@ -443,6 +443,10 @@ struct SettingsView: View {
         guard let entries = try? fm.contentsOfDirectory(atPath: modelsDirectory) else { return [] }
         return entries.sorted().compactMap { name in
             let path = (modelsDirectory as NSString).appendingPathComponent(name)
+            let helper = (path as NSString).appendingPathComponent(Settings.parakeetHelper)
+            if fm.isExecutableFile(atPath: helper) {
+                return SpeechModel(name: "\(name) (Parakeet)", path: path, prefix: store.settings.modelPrefix)
+            }
             let encoder = (path as NSString).appendingPathComponent("AudioEncoder.mlmodelc")
             guard fm.fileExists(atPath: encoder) else { return nil }
             let marker = (path as NSString).appendingPathComponent("model-prefix.txt")
@@ -460,7 +464,7 @@ struct SettingsView: View {
         return Section_(label: "MODEL", index: 11) {
             Row(
                 title: "Speech model",
-                detail: "Transcription runs on WhisperKit. Pick which model it loads — larger is more accurate, smaller is faster."
+                detail: "WhisperKit models: larger is more accurate, smaller is faster. Parakeet runs on the Neural Engine and is several times faster again; your Words still apply."
             ) {
                 if models.isEmpty {
                     Text("None found")
@@ -507,7 +511,7 @@ struct SettingsView: View {
             }
             RowDivider()
             Note(kind: .plain,
-                 text: "Models live in \(modelsDirectory). To add one, run  ./setup.sh <model> <prefix> <folder>  in the BlarneyKey project folder — e.g.  ./setup.sh large-v3 openai large-v3  — and it appears in this list. Model names are on Hugging Face at argmaxinc/whisperkit-coreml.")
+                 text: "Models live in \(modelsDirectory). To add one, run  ./setup.sh <model> <prefix> <folder>  in the BlarneyKey project folder — e.g.  ./setup.sh large-v3 openai large-v3  — and it appears in this list. Model names are on Hugging Face at argmaxinc/whisperkit-coreml. For Parakeet, run  ./setup-parakeet.sh  instead.")
         }
     }
 
