@@ -84,9 +84,13 @@ final class SpeechServer {
     private func shutdown() {
         generation += 1
         setPort(nil)
-        if let process, process.isRunning { process.terminate() }
+        // Forget the pid file only with our own engine. Before the first launch it names
+        // whatever a force-quit left running, and launch() needs it to clear that away.
+        if let process {
+            if process.isRunning { process.terminate() }
+            try? FileManager.default.removeItem(at: Self.pidFile)
+        }
         process = nil
-        try? FileManager.default.removeItem(at: Self.pidFile)
     }
 
     private func launch(_ config: Config) {
