@@ -32,6 +32,9 @@ final class DictationController: ObservableObject {
     /// True while recording a spoken command about the selected text.
     private(set) var isCommand = false
 
+    /// True while recording something to hand to the send command instead of pasting.
+    private(set) var isSend = false
+
     /// Identifies the running dictation, so a cancelled one cannot paste when it finishes.
     private var runID = 0
 
@@ -75,6 +78,7 @@ final class DictationController: ObservableObject {
         targetApp = frontmost?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : frontmost
         projectFolder = store.settings.projectAware ? ProjectContext.folder(of: targetApp) : nil
         isCommand = command
+        isSend = false
         // Read now, not after transcribing: a terminal may have cleared it by then. Shift can
         // arrive partway through a hold, so every hold reads it, and it costs a millisecond.
         selectionAtStart = CapturedSelection.read(from: targetApp)
@@ -152,6 +156,7 @@ final class DictationController: ObservableObject {
         let settings = store.settings
         let folder = projectFolder
         let command = isCommand && !isRetry
+        let send = isSend && !isRetry
         let captured = selectionAtStart
         let app = targetApp
         let bundleID = app?.bundleIdentifier ?? ""
@@ -189,6 +194,28 @@ final class DictationController: ObservableObject {
 
                 // `raw` stays as heard in the history; everything pasted is corrected.
                 let corrected = Vocabulary.apply(settings.wordFixes, to: raw)
+
+                // Sent to your command as said: no prompts, no tidying, no file tags.
+                if send {
+                    let session = Session(
+                        date: Date(), text: corrected, appName: appName, bundleID: bundleID,
+                        duration: duration, failure: nil,
+                        rawText: raw, cleanedText: nil,
+                        transcribeModel: settings.speechModelName, cleanModel: nil,
+                        destination: "command",
+                        transcribeSeconds: transcribeSeconds, cleanSeconds: nil,
+                        pasteSeconds: nil,
+                        inputDevice: device,
+                        commandResult: nil
+                    )
+                    await MainActor.run {
+                        guard run == self.runID else { return }
+                        self.store.record(session)
+                        SendRunner.shared.run(settings.sendCommand, text: corrected)
+                        self.state = .idle
+                    }
+                    return
+                }
                 var finalText = corrected
                 var cleanedText: String? = nil
                 var cleanSeconds: TimeInterval? = nil
@@ -307,8 +334,15 @@ final class DictationController: ObservableObject {
 
     /// Shift pressed partway through holding a Blarney key: what you say is a command.
     func upgradeToCommand() {
-        guard isHolding else { return }
+        guard isHolding, !isSend else { return }
         isCommand = true
+    }
+
+    /// Option pressed partway through holding a Blarney key: what you say goes to the
+    /// send command, if one is set, instead of the cursor.
+    func upgradeToSend() {
+        guard isHolding, store.settings.sendsToCommand else { return }
+        isSend = true
     }
 
     /// Blarney key + V: drop the recording just started and paste the last dictation once

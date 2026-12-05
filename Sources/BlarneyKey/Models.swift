@@ -404,6 +404,14 @@ struct Settings: Codable {
     /// ⌃⌥V pastes the last dictation, wherever the cursor is now.
     var pasteLastShortcut = true
 
+    /// A shell command that Option + a Blarney key sends the transcript to, on its
+    /// standard input. Empty means Option does nothing.
+    var sendCommand = ""
+
+    var sendsToCommand: Bool {
+        !sendCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     init() {}
 
     var primaryBinding: KeyBinding { bindings.first ?? .default }
@@ -436,7 +444,7 @@ struct Settings: Codable {
         case minimumDuration, allowAllApps, cleanupEverywhere, typingWPM, wordUnit
         case modelPath, modelPrefix, cliPath
         case vocabulary, wordFixes
-        case keepEngineLoaded, commandBindings, projectAware, pasteLastShortcut
+        case keepEngineLoaded, commandBindings, projectAware, pasteLastShortcut, sendCommand
     }
 
     /// Every field is optional on the way in, so adding a setting in a later version
@@ -480,6 +488,7 @@ struct Settings: Codable {
         commandBindings = (try? c.decodeIfPresent([KeyBinding].self, forKey: .commandBindings)) ?? commandBindings
         projectAware = (try? c.decodeIfPresent(Bool.self, forKey: .projectAware)) ?? projectAware
         pasteLastShortcut = (try? c.decodeIfPresent(Bool.self, forKey: .pasteLastShortcut)) ?? pasteLastShortcut
+        sendCommand = (try? c.decodeIfPresent(String.self, forKey: .sendCommand)) ?? sendCommand
     }
 
     func encode(to encoder: Encoder) throws {
@@ -506,5 +515,6 @@ struct Settings: Codable {
         try c.encode(commandBindings, forKey: .commandBindings)
         try c.encode(projectAware, forKey: .projectAware)
         try c.encode(pasteLastShortcut, forKey: .pasteLastShortcut)
+        try c.encode(sendCommand, forKey: .sendCommand)
     }
 }

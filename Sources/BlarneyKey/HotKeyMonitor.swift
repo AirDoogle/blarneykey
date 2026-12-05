@@ -17,6 +17,8 @@ final class HotKeyMonitor {
     var onCommandRelease: () -> Void = {}
     /// Shift went down while an ordinary Blarney key was held: make it a command.
     var onShiftWhileHeld: () -> Void = {}
+    /// Option went down while an ordinary Blarney key was held: send it to the command.
+    var onOptionWhileHeld: () -> Void = {}
 
     /// Two taps inside this window count as a double-tap.
     private let doubleTapWindow: TimeInterval = 0.4
@@ -89,6 +91,11 @@ final class HotKeyMonitor {
                heldKey != nil, !heldAsCommand {
                 heldAsCommand = true
                 onShiftWhileHeld()
+            }
+            // Left or right Option, likewise, unless it is the Blarney key itself.
+            if [58, 61].contains(event.keyCode), event.modifierFlags.contains(.option),
+               let held = heldKey, held.keyCode != event.keyCode, !heldAsCommand {
+                onOptionWhileHeld()
             }
             guard let key = binding(forKeyCode: event.keyCode, modifier: true) else { return }
             if (event.modifierFlags.rawValue & key.mask) != 0 {

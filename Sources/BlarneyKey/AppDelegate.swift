@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let dictation = DictationController()
     private let hotKey = HotKeyMonitor()
     private let pill = PillWindow()
+    private let sendPill = SendPill()
 
     private let permissions = Permissions.shared
     private var statusItem: NSStatusItem!
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         wireHotKey()
         observeState()
+        observeSend()
         observeAppearance()
 
         // A revoked grant looks identical to a first run, and both leave the app unable
@@ -66,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKey.stop()
+        SendRunner.shared.cancel()
         SpeechServer.shared.stop()
         store.writeNow()
     }
@@ -91,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey.onCommandPress = { [weak self] in self?.dictation.begin(locked: false, command: true) }
         hotKey.onCommandRelease = { [weak self] in self?.dictation.endIfHolding() }
         hotKey.onShiftWhileHeld = { [weak self] in self?.dictation.upgradeToCommand() }
+        hotKey.onOptionWhileHeld = { [weak self] in self?.dictation.upgradeToSend() }
         hotKey.onEscape = { [weak self] in self?.dictation.cancel() }
         escapeTap.onEscape = { [weak self] in self?.dictation.cancel() }
         escapeTap.takesV = { [weak self] in self?.dictation.isHolding ?? false }
@@ -174,6 +178,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.pill.hide()
                 }
                 self.buildMenu()
+            }
+            .store(in: &cancellables)
+    }
+
+    /// What the send command last printed, on its own pill.
+    private func observeSend() {
+        SendRunner.shared.$status
+            .receive(on: RunLoop.main)
+            .sink { [weak self] status in
+                guard let self else { return }
+                if let status, self.store.settings.showPill || status.failed {
+                    self.sendPill.show(status) { SendRunner.shared.cancel() }
+                } else {
+                    self.sendPill.hide()
+                }
             }
             .store(in: &cancellables)
     }

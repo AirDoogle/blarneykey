@@ -53,6 +53,11 @@ inference locally.
   in a terminal, highlight any part of your unsent draft and the whole draft is rewritten
   in place; highlight something in its output and a rewritten copy lands at the cursor. The rewrite runs on Apple's on-device model and
   lands as a paste, so ⌘Z undoes it. Needs macOS 26 and Apple Intelligence.
+- **Send to a command** — hold ⌥ with your Blarney key and what you say goes to a command
+  of your own instead of the cursor: a home assistant, a notes file, a to-do list. Set the
+  command under Settings; it gets the words on its standard input, each line it prints
+  shows on a small pill, and its stop button (or the next send) ends it. Nothing is pasted
+  and nothing runs until you hold ⌥. With no command set, ⌥ does nothing.
 - **Ready when you are** — the speech model stays loaded in a small local process (about
   130 MB, listening only on 127.0.0.1), which saves about a second per dictation. Turn it
   off under Speech. Clips over 30 seconds use the one-shot CLI either way.

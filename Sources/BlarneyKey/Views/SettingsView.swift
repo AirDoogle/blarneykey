@@ -24,6 +24,7 @@ struct SettingsView: View {
             insertionSection
             cleanupSection
             CommandSettings(store: store, index: 4)
+            SendSettings(store: store, index: 5)
             AppsSettings(store: store, index: 5)
             speechSection
             WordsSettings(store: store, index: 9)

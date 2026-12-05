@@ -553,6 +553,7 @@ private struct SessionRow: View {
         case "paste": return "pasted"
         case "type": return "typed out"
         case "clipboard": return "copied to clipboard"
+        case "command": return "sent to your command"
         default: return session.destination
         }
     }

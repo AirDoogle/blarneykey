@@ -44,12 +44,14 @@ final class PillWindow {
 
         model.locked = controller.isLocked
         model.command = controller.isCommand
+        model.send = controller.isSend
         let started = Date()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
             self?.model.level = controller.level
             self?.model.elapsed = Date().timeIntervalSince(started)
             self?.model.locked = controller.isLocked
             self?.model.command = controller.isCommand
+            self?.model.send = controller.isSend
         }
     }
 
@@ -66,6 +68,7 @@ private final class PillModel: ObservableObject {
     @Published var elapsed: TimeInterval = 0
     @Published var locked = false
     @Published var command = false
+    @Published var send = false
 }
 
 private struct PillView: View {
@@ -77,7 +80,7 @@ private struct PillView: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.sm) {
-            Image(systemName: model.command ? "wand.and.stars" : model.locked ? "lock.fill" : "mic.fill")
+            Image(systemName: model.send ? "paperplane.fill" : model.command ? "wand.and.stars" : model.locked ? "lock.fill" : "mic.fill")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.Colour.bodyMuted)
 

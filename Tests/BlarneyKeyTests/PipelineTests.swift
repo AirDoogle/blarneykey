@@ -207,3 +207,41 @@ func caseChanges(instruction: String, expected: String) {
     #expect(CommandMode.caseChange("text", instruction: "Make this more assertive.") == nil)
     #expect(CommandMode.caseChange("text", instruction: "Correct the grammar.") == nil)
 }
+
+@Test func sendCommandGetsTheWordsAndReportsItsLines() async {
+    let (code, out, err) = await withCheckedContinuation { done in
+        DispatchQueue.main.async {
+            let runner = SendRunner()
+            runner.run("read words; echo first; echo \"heard: $words\"", text: "lights on") {
+                _ = runner      // alive until it reports
+                done.resume(returning: ($0, $1, $2))
+            }
+        }
+    }
+    #expect(code == 0)
+    #expect(out == "heard: lights on")
+    #expect(err == nil)
+}
+
+@Test func sendCommandFailureCarriesItsReason() async {
+    let (code, _, err) = await withCheckedContinuation { done in
+        DispatchQueue.main.async {
+            let runner = SendRunner()
+            runner.run("echo 'no such place' >&2; exit 3", text: "x") {
+                _ = runner      // alive until it reports
+                done.resume(returning: ($0, $1, $2))
+            }
+        }
+    }
+    #expect(code == 3)
+    #expect(err == "no such place")
+}
+
+@Test func sendSettingSurvivesAnOlderFile() throws {
+    let old = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
+    #expect(old.sendCommand == "" && !old.sendsToCommand)
+    var now = Settings()
+    now.sendCommand = " /usr/local/bin/say-it "
+    let back = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(now))
+    #expect(back.sendsToCommand)
+}
