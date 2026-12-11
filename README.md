@@ -177,6 +177,27 @@ LaunchAgent and the HTTP layer all came out. Simpler wins.
 The tokenizer files must end up in the model directory. Without them `whisperkit-cli`
 tries to fetch them from Hugging Face at runtime and fails on a restricted network.
 
+### Parakeet: the faster engine
+
+```bash
+./setup-parakeet.sh
+```
+
+Then choose **parakeet (Parakeet)** under Settings → Model. Parakeet TDT 0.6B v3 runs on
+the Neural Engine through [FluidAudio](https://github.com/FluidInference/FluidAudio). On an
+M5 Pro, a 27-second dictation took about 0.2 s against 1.8 s for WhisperKit large-v3-turbo,
+and the engine holds about 100 MB instead of about 210 MB.
+
+Parakeet takes no prompt, so the Words list works differently: a small second model
+listens for each listed word and swaps it in only where the audio supports it. On a test
+set of names (Claude, Sotto, Woollam, BlarneyKey, Cork AI Consulting) it got 18 of 19 right,
+the same as WhisperKit with the prompt, and changed nothing in clips without them.
+Corrections still run afterwards. It also drops "uh", "um" and a word said twice, which
+Whisper leaves out on its own.
+
+The helper is its own package in `Engines/Parakeet`, so the app keeps building with no
+dependencies. To go back, pick a WhisperKit model in the same list.
+
 ## Start at login
 
 Settings → General → **Start at login**. It registers the app with macOS through
@@ -258,11 +279,14 @@ component. Nothing is derived from anyone's private or internal software.
 | The app itself | Written for this project | MIT (see `LICENSE`) |
 | `whisperkit-cli` | [argmaxinc/argmax-oss-swift](https://github.com/argmaxinc/argmax-oss-swift), installed from Homebrew | MIT |
 | distil-whisper `distil-large-v3` | Downloaded from Hugging Face at install time | MIT |
+| FluidAudio (optional Parakeet engine) | [FluidInference/FluidAudio](https://github.com/FluidInference/FluidAudio), built by `setup-parakeet.sh` | Apache-2.0 |
+| Parakeet TDT 0.6B v3 and CTC 110M models | NVIDIA's models in FluidInference's Core ML conversion, downloaded from Hugging Face by `setup-parakeet.sh` | CC-BY-4.0 |
 | Foundation Models framework | Apple's public macOS SDK, for the optional cleanup pass | Apple SDK terms, no entitlement needed |
 | App icon | Generated from the prompt in `assets/LOGO_PROMPT.md` | This project |
 | Cork AI Consulting mark | Cork AI Consulting's own logo | Cork AI Consulting |
 
-The app declares **no Swift package dependencies**, links **only public frameworks**, uses
+The app declares **no Swift package dependencies** (the optional Parakeet helper in
+`Engines/Parakeet` is a separate package), links **only public frameworks**, uses
 **no private API** (no `dlopen`, no `NSClassFromString`, no underscored symbols), and ships
 **no entitlements** beyond the microphone usage string. The speech model is never
 redistributed: `setup.sh` fetches it from Hugging Face on the machine it will run on.

@@ -416,10 +416,17 @@ struct Settings: Codable {
 
     var primaryBinding: KeyBinding { bindings.first ?? .default }
 
+    /// The Parakeet engine is a model folder holding the `blarneykey-parakeet` helper, which
+    /// `setup-parakeet.sh` builds. Choosing that folder in the model picker switches engines.
+    static let parakeetHelper = "blarneykey-parakeet"
+    var parakeetPath: String { (modelPath as NSString).appendingPathComponent(Self.parakeetHelper) }
+    var usesParakeet: Bool { FileManager.default.isExecutableFile(atPath: parakeetPath) }
+
     /// A human label for the speech model, e.g. "WhisperKit · distil-large-v3". WhisperKit
     /// is the engine; the model folder names the weights it loads, falling back to the
     /// prefix when the folder is the generic "combined".
     var speechModelName: String {
+        if usesParakeet { return "Parakeet · v3" }
         let folder = (modelPath as NSString).lastPathComponent
         let generic: Set<String> = ["", "combined", "model", "models"]
         let name = generic.contains(folder.lowercased()) ? modelPrefix : folder

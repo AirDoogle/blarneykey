@@ -27,6 +27,9 @@ enum Transcriber {
     /// whenever the engine is not available.
     static func transcribe(_ audio: URL, settings: Settings,
                            projectWords: [String] = []) throws -> String {
+        if settings.usesParakeet {
+            return try parakeet(audio, settings: settings, words: settings.vocabulary + projectWords)
+        }
         let seconds = Vocabulary.duration(of: audio)
         let prompt = Vocabulary.prompt(words: settings.vocabulary + projectWords, audioSeconds: seconds)
 
@@ -57,8 +60,35 @@ enum Transcriber {
             args += ["--prompt", prompt]
         }
 
+        return withoutNoise(try run(settings.cliPath, args))
+    }
+
+    /// Parakeet takes no prompt. It gets the words to listen for instead, at any clip
+    /// length, so the 30-second limits above don't apply.
+    private static func parakeet(_ audio: URL, settings: Settings, words vocabulary: [String]) throws -> String {
+        if let text = SpeechServer.shared.transcribe(audio, language: nil, prompt: nil,
+                                                     vocabulary: vocabulary) {
+            return withoutNoise(text)
+        }
+
+        // The engine isn't loaded: run it once, which loads the model first.
+        var args = ["transcribe", audio.path]
+        var listFile: URL?
+        defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
+        if !vocabulary.isEmpty {
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("blarneykey-words-\(UUID().uuidString).txt")
+            try vocabulary.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+            listFile = file
+            args += ["--vocabulary-file", file.path]
+        }
+        return withoutNoise(try run(settings.parakeetPath, args))
+    }
+
+    /// Runs an engine and returns its stdout, the transcript.
+    private static func run(_ executable: String, _ args: [String]) throws -> String {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: settings.cliPath)
+        process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
 
         let out = Pipe(), err = Pipe()
@@ -66,9 +96,16 @@ enum Transcriber {
         process.standardError = err
 
         try process.run()
-        // Read before waiting, or a full pipe buffer would deadlock the child.
+        // Drain stderr on the side while reading stdout here: a full pipe on either would
+        // block the child, and both engines write progress to stderr.
+        var stderr = Data()
+        let drained = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            stderr = err.fileHandleForReading.readDataToEndOfFile()
+            drained.signal()
+        }
         let stdout = out.fileHandleForReading.readDataToEndOfFile()
-        let stderr = err.fileHandleForReading.readDataToEndOfFile()
+        drained.wait()
         process.waitUntilExit()
 
         guard process.terminationStatus == 0 else {
@@ -77,8 +114,7 @@ enum Transcriber {
                 String(data: stderr, encoding: .utf8) ?? ""
             )
         }
-
-        return withoutNoise(String(data: stdout, encoding: .utf8) ?? "")
+        return String(data: stdout, encoding: .utf8) ?? ""
     }
 
     static func withoutNoise(_ transcript: String) -> String {
